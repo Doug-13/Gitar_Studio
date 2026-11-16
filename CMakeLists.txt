@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.22)
+project(GuitarStudio VERSION 0.3.3 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+include(FetchContent)
+FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.10 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(JUCE)
+juce_add_gui_app(GuitarStudio PRODUCT_NAME "Guitar Studio" COMPANY_NAME "Guitar Studio" BUNDLE_ID "com.guitarstudio.desktop")
+target_sources(GuitarStudio PRIVATE src/Main.cpp src/MainComponent.cpp src/dsp/Pedalboard.h src/dsp/AmbientPad.h)
+juce_generate_juce_header(GuitarStudio)
+juce_add_binary_data(GuitarArtwork SOURCES
+    assets/gate.png assets/boost.png assets/amp.png
+    assets/cab.png assets/delay.png assets/reverb.png)
+target_include_directories(GuitarStudio PRIVATE src)
+target_compile_definitions(GuitarStudio PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_APPLICATION_NAME_STRING="Guitar Studio" JUCE_APPLICATION_VERSION_STRING="0.3.3")
+target_link_libraries(GuitarStudio PRIVATE GuitarArtwork juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra juce::juce_dsp juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

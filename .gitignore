@@ -1,0 +1,14 @@
+﻿build/
+dist/
+.vs/
+.vscode/
+*.obj
+*.pdb
+*.ilk
+*.log
+*.user
+*.suo
+*.bak
+*.bak2
+*.bak3
+*.bak-final
