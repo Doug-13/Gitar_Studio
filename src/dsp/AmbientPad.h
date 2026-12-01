@@ -12,7 +12,7 @@ struct AmbientPad
     struct Stereo { float left = 0.0f, right = 0.0f; };
     struct Clip { juce::AudioBuffer<float> audio; double sampleRate = 22050.0; };
     std::array<Clip, 24> bank;
-    std::atomic<bool> playing { false }, minor { false };
+    std::atomic<bool> playing { false }, minor { false }, restartRequested { false };
     std::atomic<int> key { 0 }, texture { 3 };
     std::atomic<float> volume { 0.20f }, attack { 4.0f }, release { 9.0f };
     double sampleRate = 44100.0;
@@ -48,6 +48,18 @@ struct AmbientPad
             }
             else clip.audio.setSize (0, 0);
         }
+    }
+
+    // Nao altera posicoes a partir da thread da interface: o callback faz o reset.
+    void startPad() noexcept
+    {
+        restartRequested.store (true, std::memory_order_release);
+        playing.store (true, std::memory_order_release);
+    }
+
+    void stopPad() noexcept
+    {
+        playing.store (false, std::memory_order_release);
     }
 
     void prepare (double sr) noexcept
@@ -100,8 +112,33 @@ struct AmbientPad
 
     Stereo processStereo() noexcept
     {
-        const bool enabled = playing.load (std::memory_order_relaxed);
-        const int wanted = juce::jlimit (0, 11, key.load (std::memory_order_relaxed)) + (minor.load (std::memory_order_relaxed) ? 12 : 0);
+        const bool enabled = playing.load (std::memory_order_acquire);
+        // STOP REAL: nenhuma cauda, nenhum release e nenhuma amostra adicional.
+        // O audio zera no proximo sample processado pelo callback.
+        if (! enabled)
+        {
+            position = previousPosition = 0.0;
+            envelope = 0.0f;
+            transition = 1.0f;
+            currentClip = previousClip = -1;
+            filterL = filterR = 0.0f;
+            return {};
+        }
+        if (restartRequested.exchange (false, std::memory_order_acq_rel))
+        {
+            position = previousPosition = 0.0;
+            envelope = 0.0f;
+            transition = 1.0f;
+            currentClip = previousClip = -1;
+            filterL = filterR = 0.0f;
+        }
+        const int selectedKey = juce::jlimit (0, 11, key.load (std::memory_order_relaxed));
+        const bool isMinor = minor.load (std::memory_order_relaxed);
+        int wanted = selectedKey + (isMinor ? 12 : 0);
+        // Se nao existir arquivo menor, utilizar seu relativo maior.
+        // Ex.: Em -> G_major.wav; Dm -> F_major.wav.
+        if (isMinor && bank[(size_t) wanted].audio.getNumSamples() < 1000)
+            wanted = (selectedKey + 3) % 12;
         if (wanted != currentClip)
         {
             previousClip = currentClip;
@@ -110,11 +147,10 @@ struct AmbientPad
             position = 0.0;
             transition = previousClip < 0 ? 1.0f : 0.0f;
         }
-        const float seconds = enabled ? juce::jmax (0.1f, attack.load (std::memory_order_relaxed))
-                                      : juce::jmax (0.2f, release.load (std::memory_order_relaxed));
+        // Attack suave apenas no PLAY. STOP nao executa fade-out.
+        const float seconds = juce::jmax (0.1f, attack.load (std::memory_order_relaxed));
         const float step = 1.0f - std::exp (-1.0f / (seconds * (float) sampleRate));
-        envelope += ((enabled ? 1.0f : 0.0f) - envelope) * step;
-        if (envelope < 1.0e-6f && ! enabled) return {};
+        envelope += (1.0f - envelope) * step;
         auto now = readClip (currentClip, position);
         const auto& clip = bank[(size_t) currentClip];
         if (clip.audio.getNumSamples() > 1000)

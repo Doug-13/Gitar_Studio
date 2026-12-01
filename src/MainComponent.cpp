@@ -97,7 +97,7 @@ MainComponent::MainComponent()
     }
     padHeading.setText ("AMBIENT PAD  /  BASE HARMONICA", juce::dontSendNotification);
     padHeading.setFont (juce::FontOptions (21.0f, juce::Font::bold));
-    padDetails.setText ("PAD por WAV stereo original: 24 tons, loops suaves, sem chiado sintetico.", juce::dontSendNotification);
+    padDetails.setText ("WAV em loop continuo | Stop imediato | Menor usa relativo maior quando nao ha WAV proprio.", juce::dontSendNotification);
     padDetails.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
     keyCaption.setText ("TOM", juce::dontSendNotification);
     scaleCaption.setText ("ESCALA", juce::dontSendNotification);
@@ -123,12 +123,18 @@ MainComponent::MainComponent()
                 "Audio desligado", "Clique primeiro em LIGAR AUDIO para ouvir o PAD.");
             return;
         }
-        ambientPad.playing.store (! ambientPad.playing.load());
+        if (ambientPad.playing.load (std::memory_order_acquire))
+            ambientPad.stopPad();
+        else
+            ambientPad.startPad();
         updatePadUI();
     };
     addPadSlider (padVolume, padVolumeLabel, "VOLUME", 0.0, 1.0, .22, ambientPad.volume);
     addPadSlider (padAttack, padAttackLabel, "ATTACK (s)", 0.1, 10.0, 4.0, ambientPad.attack);
-    addPadSlider (padRelease, padReleaseLabel, "RELEASE (s)", 0.2, 15.0, 8.0, ambientPad.release);
+    // O Stop agora e imediato; o antigo slider Release nao e mais exibido.
+    padReleaseLabel.setText ("STOP: IMEDIATO", juce::dontSendNotification);
+    padReleaseLabel.setColour (juce::Label::textColourId, juce::Colours::lightgreen);
+    content.addAndMakeVisible (padReleaseLabel);
     updatePadUI();
     refreshPresets();
     const auto exeFolder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
@@ -136,6 +142,7 @@ MainComponent::MainComponent()
     ambientPad.loadBank (exeFolder.getChildFile ("pads"));
     setAudioChannels (1, 2);
     startTimerHz (10);
+    resized();
 }
 
 MainComponent::~MainComponent() { stopTimer(); shutdownAudio(); }
@@ -156,7 +163,7 @@ void MainComponent::setPower (bool enabled)
     mainPower.setButtonText (enabled ? "DESLIGAR AUDIO" : "LIGAR AUDIO");
     mainPower.setColour (juce::TextButton::buttonColourId,
         enabled ? juce::Colour::fromRGB (30, 105, 78) : juce::Colour::fromRGB (85, 32, 39));
-    if (! enabled) ambientPad.playing.store (false);
+    if (! enabled) ambientPad.stopPad();
     updatePadUI();
     content.repaint();
 }
@@ -602,7 +609,7 @@ void MainComponent::resized()
     padVolume.setBounds (172, 1025, 350, 38);
     padAttackLabel.setBounds (56, 1080, 120, 25);
     padAttack.setBounds (172, 1075, 350, 38);
-    padReleaseLabel.setBounds (550, 1080, 120, 25);
+    padReleaseLabel.setBounds (550, 1080, 310, 25);
     padRelease.setBounds (673, 1075, 350, 38);
     padInfo.setBounds (56, 1148, w - 110, 28);
 }
